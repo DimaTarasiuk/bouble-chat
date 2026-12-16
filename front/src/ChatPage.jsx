@@ -6,6 +6,7 @@ import {
   USER_KEY,
   ROLE_KEY,
   PROFILE_HINT_KEY,
+  SOUND_MUTE_KEY,
   isStaffRole,
   isHeadRole,
   authHeaders,
@@ -59,6 +60,7 @@ const createNotificationSound = () => {
 };
 
 const playNotification = (audioRef) => {
+  if (localStorage.getItem(SOUND_MUTE_KEY) === "1") return;
   const audio = audioRef.current;
   if (!audio) return;
   try {
@@ -102,6 +104,8 @@ const GENDER_OPTIONS = [
   { value: "female", label: "Жін" },
 ];
 
+const publicName = (name, username) => (name && String(name).trim()) || username || "";
+
 function isoToBirthDisplay(iso) {
   if (!iso) return "";
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso).trim());
@@ -138,15 +142,21 @@ function formatBirthInput(raw) {
 
 function ProfileCard({ onClose, onSaved }) {
   const [login, setLogin] = useState("");
+  const [savedLogin, setSavedLogin] = useState("");
+  const [displayName, setDisplayName] = useState("");
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
   const [birthDate, setBirthDate] = useState("");
   const [gender, setGender] = useState("");
+  const [profilePublic, setProfilePublic] = useState(true);
+  const [privacyNotice, setPrivacyNotice] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [okMsg, setOkMsg] = useState("");
   const [avatarTip, setAvatarTip] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [soundMuted, setSoundMuted] = useState(() => localStorage.getItem(SOUND_MUTE_KEY) === "1");
 
   useEffect(() => {
     let cancelled = false;
@@ -164,10 +174,13 @@ function ProfileCard({ onClose, onSaved }) {
         if (data.token) localStorage.setItem(TOKEN_KEY, data.token);
         const u = data.user;
         setLogin(u.username || "");
+        setSavedLogin(u.username || "");
+        setDisplayName(u.display_name || "");
         setFirstName(u.first_name || "");
         setLastName(u.last_name || "");
         setBirthDate(isoToBirthDisplay(u.birth_date));
         setGender(u.gender || "");
+        setProfilePublic(u.profile_public !== false);
         setLoading(false);
       })
       .catch(() => {
@@ -185,30 +198,56 @@ function ProfileCard({ onClose, onSaved }) {
     return () => clearTimeout(t);
   }, [avatarTip]);
 
-  const save = async () => {
+  useEffect(() => {
+    if (!copied) return;
+    const t = setTimeout(() => setCopied(false), 1800);
+    return () => clearTimeout(t);
+  }, [copied]);
+
+  useEffect(() => {
+    if (!privacyNotice) return;
+    const t = setTimeout(() => setPrivacyNotice(""), 7000);
+    return () => clearTimeout(t);
+  }, [privacyNotice]);
+
+  const copyLogin = async () => {
+    const value = login.trim();
+    if (!value) return;
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopied(true);
+    } catch {
+      setError("Не вдалося скопіювати");
+    }
+  };
+
+  const save = async (profilePublicValue = profilePublic, { quiet = false } = {}) => {
+    const nextPublic = typeof profilePublicValue === "boolean" ? profilePublicValue : profilePublic;
     const username = login.trim();
     if (!username) {
       setError("Логін обовʼязковий");
-      return;
+      return false;
     }
     const birthIso = birthDisplayToIso(birthDate);
     if (birthDate.trim() && birthIso === null) {
       setError("Дата у форматі ДД.ММ.РРРР");
-      return;
+      return false;
     }
     setSaving(true);
     setError("");
-    setOkMsg("");
+    if (!quiet) setOkMsg("");
     try {
       const res = await fetch(`${API_URL}/api/me`, {
         method: "PATCH",
         headers: authHeaders(),
         body: JSON.stringify({
           username,
+          display_name: displayName.trim(),
           first_name: firstName.trim(),
           last_name: lastName.trim(),
           birth_date: birthIso || null,
           gender,
+          profile_public: nextPublic,
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -219,22 +258,41 @@ function ProfileCard({ onClose, onSaved }) {
           "invalid profile": "Перевірте введені дані",
         };
         setError(messages[data.error] || "Не вдалося зберегти");
-        return;
+        return false;
       }
       localStorage.setItem(TOKEN_KEY, data.token);
       localStorage.setItem(USER_KEY, data.user.username);
       localStorage.setItem(ROLE_KEY, data.user.role || "user");
+      setSavedLogin(data.user.username || username);
+      setDisplayName(data.user.display_name || "");
       onSaved?.(data.user);
       setBirthDate(isoToBirthDisplay(data.user.birth_date));
-      setOkMsg("Збережено");
+      setProfilePublic(data.user.profile_public !== false);
+      if (!quiet) setOkMsg("Збережено");
+      return true;
     } catch {
       setError("Не вдалося зберегти");
+      return false;
     } finally {
       setSaving(false);
     }
   };
 
-  const initials = (login || "?").slice(0, 2).toUpperCase();
+  const togglePrivacy = async () => {
+    if (privacyNotice || saving) return;
+    const nextPublic = !profilePublic;
+    setProfilePublic(nextPublic);
+    setPrivacyNotice(nextPublic
+      ? "Тепер вас можуть знайти за логіном"
+      : "Тепер ваш профіль скритий від пошуку.");
+    const ok = await save(nextPublic, { quiet: true });
+    if (!ok) {
+      setProfilePublic(!nextPublic);
+      setPrivacyNotice("");
+    }
+  };
+
+  const initials = (publicName(displayName, login) || "?").slice(0, 2).toUpperCase();
 
   return (
     <div style={{
@@ -245,8 +303,10 @@ function ProfileCard({ onClose, onSaved }) {
       flexDirection: "column",
       zIndex: 20,
       animation: "fadeUp 0.2s ease both",
+      minHeight: 0,
+      overflow: "hidden",
     }}>
-      <div style={{ padding: "18px 20px", display: "flex", alignItems: "center", gap: 12 }}>
+      <div style={{ padding: "18px 20px", display: "flex", alignItems: "center", gap: 12, flexShrink: 0 }}>
         <button
           className="neu-press"
           onClick={() => onClose()}
@@ -260,14 +320,15 @@ function ProfileCard({ onClose, onSaved }) {
         >←</button>
         <div>
           <div style={{ fontSize: 15, fontWeight: 800, color: "#4b5563" }}>Профіль</div>
-          <div style={{ fontSize: 12, fontWeight: 600, color: "#9ca3af" }}>Ці дані видно тільки Вам</div>
         </div>
       </div>
 
       <div style={{
         flex: 1,
+        minHeight: 0,
         overflowY: "auto",
-        padding: "8px 20px 20px",
+        overscrollBehavior: "contain",
+        padding: "8px 20px 28px",
         display: "flex",
         flexDirection: "column",
         alignItems: "center",
@@ -315,7 +376,50 @@ function ProfileCard({ onClose, onSaved }) {
 
             <div style={{ width: "100%", display: "flex", flexDirection: "column", gap: 10, marginTop: avatarTip ? 28 : 8 }}>
               <label style={{ fontSize: 11, fontWeight: 700, color: "#9ca3af", paddingLeft: 8 }}>Логін</label>
-              <NeuField value={login} onChange={(e) => setLogin(e.target.value)} placeholder="Логін" />
+              <NeuField
+                value={login}
+                onChange={(e) => setLogin(e.target.value)}
+                placeholder="Логін"
+                trailing={(
+                  <button
+                    type="button"
+                    className="neu-press-soft"
+                    onClick={copyLogin}
+                    title={copied ? "Скопійовано" : "Скопіювати логін"}
+                    aria-label="Скопіювати логін"
+                    style={{
+                      border: "none",
+                      background: "transparent",
+                      cursor: "pointer",
+                      padding: "6px 8px",
+                      color: copied ? "#15803d" : "#9ca3af",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      flexShrink: 0,
+                    }}
+                  >
+                    {copied ? (
+                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                        <polyline points="20 6 9 17 4 12" />
+                      </svg>
+                    ) : (
+                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                        <rect x="9" y="9" width="13" height="13" rx="2" />
+                        <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+                      </svg>
+                    )}
+                  </button>
+                )}
+              />
+              {login.trim() && login.trim() !== savedLogin && (
+                <div style={{ fontSize: 11, fontWeight: 700, color: "#c084a0", paddingLeft: 8, lineHeight: 1.35 }}>
+                  Це ваш логін для входу. Після збереження входити потрібно буде з новим логіном.
+                </div>
+              )}
+
+              <label style={{ fontSize: 11, fontWeight: 700, color: "#9ca3af", paddingLeft: 8 }}>Імʼя, яким бачать Вас інші користувачі</label>
+              <NeuField value={displayName} onChange={(e) => setDisplayName(e.target.value)} placeholder="Як вас бачать інші" />
 
               <label style={{ fontSize: 11, fontWeight: 700, color: "#9ca3af", paddingLeft: 8 }}>Імʼя</label>
               <NeuField value={firstName} onChange={(e) => setFirstName(e.target.value)} placeholder="Імʼя" />
@@ -351,7 +455,7 @@ function ProfileCard({ onClose, onSaved }) {
                         fontFamily: "'Nunito', sans-serif",
                         fontSize: 13,
                         fontWeight: 800,
-                        color: active ? "#6b8fb5" : "#9ca3af",
+                        color: active ? (opt.value === "female" ? "rgba(236, 42, 131, 0.7)" : "#6b8fb5") : "#9ca3af",
                       }}
                     >
                       {opt.label}
@@ -359,18 +463,119 @@ function ProfileCard({ onClose, onSaved }) {
                   );
                 })}
               </div>
+
+              <button
+                type="button"
+                className="neu-press"
+                onClick={togglePrivacy}
+                aria-pressed={!profilePublic}
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 12,
+                  marginTop: 4,
+                  padding: "12px 14px",
+                  border: "none",
+                  borderRadius: 18,
+                  background: NEU_BG,
+                  boxShadow: neu(false, 3, 6),
+                  cursor: privacyNotice || saving ? "default" : "pointer",
+                  textAlign: "left",
+                  fontFamily: "'Nunito', sans-serif",
+                  width: "100%",
+                }}
+              >
+                <span
+                  aria-hidden="true"
+                  style={{
+                    width: 26,
+                    height: 26,
+                    flexShrink: 0,
+                    borderRadius: 9,
+                    background: NEU_BG,
+                    boxShadow: !profilePublic ? neu(true, 2, 4) : neu(false, 2, 4),
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    color: "#6b8fb5",
+                  }}
+                >
+                  {!profilePublic && (
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+                      <polyline points="20 6 9 17 4 12" />
+                    </svg>
+                  )}
+                </span>
+                <span style={{ display: "block", fontSize: 13, fontWeight: 800, color: "#4b5563", lineHeight: 1.35 }}>
+                  {privacyNotice || (profilePublic ? "Увімкнути приватний профіль" : "Увімкнути публічний профіль")}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                className="neu-press"
+                onClick={() => {
+                  setSoundMuted((muted) => {
+                    const next = !muted;
+                    if (next) localStorage.setItem(SOUND_MUTE_KEY, "1");
+                    else localStorage.removeItem(SOUND_MUTE_KEY);
+                    return next;
+                  });
+                }}
+                aria-pressed={soundMuted}
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 12,
+                  marginTop: 4,
+                  padding: "12px 14px",
+                  border: "none",
+                  borderRadius: 18,
+                  background: NEU_BG,
+                  boxShadow: neu(false, 3, 6),
+                  cursor: "pointer",
+                  textAlign: "left",
+                  fontFamily: "'Nunito', sans-serif",
+                  width: "100%",
+                }}
+              >
+                <span
+                  aria-hidden="true"
+                  style={{
+                    width: 26,
+                    height: 26,
+                    flexShrink: 0,
+                    borderRadius: 9,
+                    background: NEU_BG,
+                    boxShadow: soundMuted ? neu(true, 2, 4) : neu(false, 2, 4),
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    color: "#6b8fb5",
+                  }}
+                >
+                  {soundMuted && (
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+                      <polyline points="20 6 9 17 4 12" />
+                    </svg>
+                  )}
+                </span>
+                <span style={{ display: "block", fontSize: 13, fontWeight: 800, color: "#4b5563", lineHeight: 1.35 }}>
+                  Вимкнути звук
+                </span>
+              </button>
             </div>
 
             {error && (
               <div style={{ fontSize: 12, fontWeight: 700, color: "#c084a0", textAlign: "center" }}>{error}</div>
             )}
             {okMsg && (
-              <div style={{ fontSize: 12, fontWeight: 700, color: "#86efac", textAlign: "center" }}>{okMsg}</div>
+              <div style={{ fontSize: 12, fontWeight: 700, color: "#16a34a", textAlign: "center" }}>{okMsg}</div>
             )}
 
             <button
               className="neu-press"
-              onClick={save}
+              onClick={() => save()}
               disabled={saving}
               style={{
                 width: "100%",
@@ -551,7 +756,7 @@ function AuthScreen({ onAuth, notice = "", onOpenRandom }) {
                         fontFamily: "'Nunito', sans-serif",
                         fontSize: 13,
                         fontWeight: 800,
-                        color: active ? "#6b8fb5" : "#9ca3af",
+                        color: active ? (opt.value === "female" ? "rgba(236, 42, 131, 0.7)" : "#6b8fb5") : "#9ca3af",
                       }}
                     >
                       {opt.label}
@@ -581,21 +786,23 @@ function AuthScreen({ onAuth, notice = "", onOpenRandom }) {
           disabled={loading}
           style={{
             width: "100%",
-            padding: "13px 0",
+            marginTop: 4,
+            padding: "16px 0",
             borderRadius: 50,
             border: "none",
-            background: NEU_BG,
+            background: isRegister && gender === "female" ? "rgba(229, 69, 195, 0.79)" : "#6b8fb5",
             cursor: loading ? "default" : "pointer",
             fontFamily: "'Nunito', sans-serif",
-            fontSize: 14, fontWeight: 800,
-            color: "#6b8fb5",
-            boxShadow: neu(false, 4, 8),
+            fontSize: 16, fontWeight: 800,
+            color: "#ffffff",
+            letterSpacing: 0.2,
+            boxShadow: `6px 6px 14px ${SHADOW_D}, -4px -4px 10px ${SHADOW_L}`,
             opacity: loading ? 0.7 : 1,
           }}
         >
           {loading
             ? (isRegister ? "Реєстрація..." : "Вхід...")
-            : (isRegister ? "Зареєструватися →" : "Увійти")}
+            : (isRegister ? "Зареєструватися" : "Увійти")}
         </button>
 
         <button
@@ -606,9 +813,9 @@ function AuthScreen({ onAuth, notice = "", onOpenRandom }) {
             background: "transparent",
             cursor: "pointer",
             fontFamily: "'Nunito', sans-serif",
-            fontSize: 12,
-            fontWeight: 700,
-            color: "#9ca3af",
+            fontSize: 13,
+            fontWeight: 800,
+            color: "#6b8fb5",
           }}
         >
           {isRegister ? "Вже є акаунт? Увійти" : "Немає акаунта? Зареєструватися"}
@@ -864,7 +1071,7 @@ function ChatRow({ chat, online, active, onOpen, onHide, vault, onUnhide, onDism
         }}
       >
         <div style={{ position: "relative" }}>
-          <Avatar initials={chat.peer.slice(0, 2).toUpperCase()} color={NAME_ABBR} />
+          <Avatar initials={publicName(chat.peer_name, chat.peer).slice(0, 2).toUpperCase()} color={NAME_ABBR} />
           <div style={{
             position: "absolute", bottom: 0, right: 0,
             width: 9, height: 9, borderRadius: "50%",
@@ -873,9 +1080,11 @@ function ChatRow({ chat, online, active, onOpen, onHide, vault, onUnhide, onDism
           }}/>
         </div>
         <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ fontSize: 14, fontWeight: 800, color: "#4b5563" }}>{chat.peer}</div>
-          <div style={{ fontSize: 11, fontWeight: 600, color: isOnline ? onCol : ONLINE_OFF_TEXT }}>
-            {isOnline ? "● Online" : "Offline"}
+          <div style={{ fontSize: 14, fontWeight: 800, color: "#4b5563", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+            {publicName(chat.peer_name, chat.peer)}
+          </div>
+          <div style={{ fontSize: 11, fontWeight: 600, color: isOnline ? onCol : ONLINE_OFF_TEXT, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+            {isOnline ? "Online" : "Offline"}
           </div>
         </div>
         {unread > 0 && <UnreadBadge count={unread} />}
@@ -1058,7 +1267,7 @@ function ConversationsScreen({
         </div>
       )}
 
-      <div style={{ flex: 1, overflowY: "auto", padding: "8px 16px 16px" }}>
+      <div style={{ flex: 1, minHeight: 0, overflowY: "auto", overscrollBehavior: "contain", padding: "8px 16px 16px" }}>
         {listMode === "stats" ? (
           statsInMain ? (
             <div style={{ textAlign: "center", fontSize: 13, fontWeight: 600, color: "#9ca3af", marginTop: 24, padding: "0 12px" }}>
@@ -1164,7 +1373,7 @@ function ConversationsScreen({
               }}
             >
               <div style={{ position: "relative" }}>
-                <Avatar initials={u.username.slice(0, 2).toUpperCase()} color={NAME_ABBR} />
+                <Avatar initials={publicName(u.display_name, u.username).slice(0, 2).toUpperCase()} color={NAME_ABBR} />
                 <div style={{
                   position: "absolute", bottom: 0, right: 0,
                   width: 9, height: 9, borderRadius: "50%",
@@ -1173,7 +1382,8 @@ function ConversationsScreen({
                 }}/>
               </div>
               <div>
-                <div style={{ fontSize: 14, fontWeight: 800, color: "#4b5563" }}>{u.username}</div>
+                <div style={{ fontSize: 14, fontWeight: 800, color: "#4b5563" }}>{publicName(u.display_name, u.username)}</div>
+                <div style={{ fontSize: 11, fontWeight: 600, color: "#9ca3af" }}>@{u.username}</div>
                 <div style={{ fontSize: 11, fontWeight: 600, color: isOnline ? onCol : ONLINE_OFF_TEXT }}>
                   {isOnline ? "● Online" : "Offline"}
                 </div>
@@ -1473,9 +1683,15 @@ export default function ChatPage({ onOpenRandom }) {
   useEffect(() => {
     if (!username) return;
 
-    const ws = openSocket("/ws/presence");
+    let stopped = false;
+    let ws = null;
+    let retry = null;
+
+    const connect = () => {
+      ws = openSocket("/ws/presence");
 
     ws.onmessage = (e) => {
+      if (stopped) return;
       try {
         const data = JSON.parse(e.data);
         if (typeof data.online_count === "number") {
@@ -1562,14 +1778,23 @@ export default function ChatPage({ onOpenRandom }) {
     };
 
     ws.onclose = () => {
+      if (stopped) return;
       setOnlineUsers(prev => {
         const next = new Set(prev);
         next.delete(username);
         return next;
       });
+      retry = setTimeout(connect, 1500);
+    };
     };
 
-    return () => ws.close();
+    connect();
+
+    return () => {
+      stopped = true;
+      clearTimeout(retry);
+      ws?.close();
+    };
   }, [username]);
 
   useLayoutEffect(() => {
@@ -2163,7 +2388,7 @@ export default function ChatPage({ onOpenRandom }) {
     }}>
       {isDesktop ? (
         <div style={{ position: "relative", flexShrink: 0 }}>
-          <Avatar initials={activeChat.peer.slice(0, 2).toUpperCase()} color={NAME_ABBR} />
+          <Avatar initials={publicName(activeChat.peer_name, activeChat.peer).slice(0, 2).toUpperCase()} color={NAME_ABBR} />
           <div style={{
             position: "absolute", bottom: 0, right: 0,
             width: 9, height: 9, borderRadius: "50%",
@@ -2190,10 +2415,10 @@ export default function ChatPage({ onOpenRandom }) {
           fontSize: 15, fontWeight: 800, color: "#4b5563",
           overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
         }}>
-          {activeChat.peer}
+          {publicName(activeChat.peer_name, activeChat.peer)}
         </div>
         <div style={{ fontSize: 12, fontWeight: 600, color: peerOnline ? peerOnlineColor : ONLINE_OFF_TEXT }}>
-          {peerOnline ? "● Online" : "Offline"}
+          @{activeChat.peer} · {peerOnline ? "Online" : "Offline"}
         </div>
       </div>
       {isDesktop ? (
@@ -2250,7 +2475,7 @@ export default function ChatPage({ onOpenRandom }) {
   const chatBody = (
     <>
           <div ref={listRef} onScroll={(e) => { if (e.currentTarget.scrollTop < 80) loadOlder(); }} style={{
-            flex: 1, overflowY: "auto",
+            flex: 1, minHeight: 0, overflowY: "auto", overscrollBehavior: "contain",
             padding: "16px 18px",
             display: "flex", flexDirection: "column",
           }}>
@@ -2318,7 +2543,7 @@ export default function ChatPage({ onOpenRandom }) {
                 }} />
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontSize: 11, fontWeight: 800, color: "#c084a0" }}>
-                    Відповідь · {replyTo.from}
+                    Відповідь · {publicName(replyTo.from_name, replyTo.from)}
                   </div>
                   <div style={{
                     fontSize: 12, fontWeight: 600, color: "#6b7280",
@@ -2522,6 +2747,7 @@ export default function ChatPage({ onOpenRandom }) {
             <aside style={{
               width: 370,
               flexShrink: 0,
+              minHeight: 0,
               display: "flex", flexDirection: "column",
               position: "relative",
               borderRight: `1px solid ${PANE_DIVIDER}`,
@@ -2533,7 +2759,7 @@ export default function ChatPage({ onOpenRandom }) {
               {conversations}
             </aside>
             <section style={{
-              flex: 1, minWidth: 0,
+              flex: 1, minWidth: 0, minHeight: 0,
               display: "flex", flexDirection: "column",
               position: "relative",
             }}>

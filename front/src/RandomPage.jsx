@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import notificationMp3 from "./static/bulk-10.mp3";
 import {
   API_URL,
   TOKEN_KEY,
@@ -11,6 +12,10 @@ import {
   PANE_DIVIDER,
   DESKTOP_QUERY,
   PHONE_QUERY,
+  NOTIFY_BADGE,
+  SOUND_MUTE_KEY,
+  USER_KEY,
+  authHeaders,
   neu,
   onlineColor,
   openSocket,
@@ -226,6 +231,8 @@ export default function RandomPage({ onOpenAccount }) {
   const isDesktop = useMediaQuery(DESKTOP_QUERY);
   const isPhone = useMediaQuery(PHONE_QUERY);
   const [hasAccount] = useState(() => Boolean(localStorage.getItem(TOKEN_KEY)));
+  const [privateUnread, setPrivateUnread] = useState(0);
+  const [unreadPulse, setUnreadPulse] = useState(0);
 
   const [token, setToken] = useState(() => sessionStorage.getItem(RANDOM_TOKEN_KEY));
   const [phase, setPhase] = useState(() => (sessionStorage.getItem(RANDOM_TOKEN_KEY) ? "searching" : "form"));
@@ -472,24 +479,103 @@ export default function RandomPage({ onOpenAccount }) {
     height: isPhone ? "100dvh" : (isDesktop ? "min(860px, calc(100dvh - 48px))" : 620),
   };
 
+  useEffect(() => {
+    if (!hasAccount) return;
+    let stopped = false;
+    let ws = null;
+    let retry = null;
+    const username = localStorage.getItem(USER_KEY) || "";
+    const audio = new Audio(notificationMp3);
+    audio.preload = "auto";
+
+    fetch(`${API_URL}/api/conversations`, { headers: authHeaders() })
+      .then((res) => (res.ok ? res.json() : []))
+      .then((data) => {
+        if (stopped || !Array.isArray(data)) return;
+        const total = data.reduce((sum, chat) => sum + (Number(chat.unread_count) || 0), 0);
+        setPrivateUnread(total);
+      })
+      .catch(() => {});
+
+    const connect = () => {
+      ws = openSocket("/ws/presence");
+      ws.onmessage = (event) => {
+        if (stopped) return;
+        try {
+          const data = JSON.parse(event.data);
+          if (data.type !== "chat_message" || !data.conversation_id) return;
+          if (data.from === username) return;
+          setPrivateUnread((count) => count + 1);
+          setUnreadPulse((pulse) => pulse + 1);
+          if (localStorage.getItem(SOUND_MUTE_KEY) === "1") return;
+          audio.pause();
+          audio.currentTime = 0;
+          const playing = audio.play();
+          if (playing?.catch) playing.catch(() => {});
+        } catch {
+        }
+      };
+      ws.onclose = () => {
+        if (stopped) return;
+        retry = setTimeout(connect, RECONNECT_MS);
+      };
+    };
+    connect();
+
+    return () => {
+      stopped = true;
+      clearTimeout(retry);
+      ws?.close();
+      audio.pause();
+    };
+  }, [hasAccount]);
+
   const accountButton = (
+    <div style={{ position: "relative", marginLeft: "auto", flexShrink: 0 }}>
     <button
-      className="neu-press-soft"
+      className="neu-press"
       onClick={onOpenAccount}
       style={{
-        marginLeft: "auto",
         border: "none",
-        background: "transparent",
+        background: hasAccount ? NEU_BG : "#6b8fb5",
         cursor: "pointer",
         fontFamily: "'Nunito', sans-serif",
-        fontSize: 12,
-        fontWeight: 700,
-        color: "#c084a0",
-        flexShrink: 0,
+        fontSize: hasAccount ? 12 : 13,
+        fontWeight: 800,
+        color: hasAccount ? "#6b8fb5" : "#ffffff",
+        padding: hasAccount ? "8px 12px" : "10px 14px",
+        borderRadius: 50,
+        boxShadow: hasAccount
+          ? `4px 4px 8px ${SHADOW_D}, -4px -4px 8px ${SHADOW_L}`
+          : `5px 5px 12px ${SHADOW_D}, -3px -3px 8px ${SHADOW_L}`,
+        whiteSpace: "nowrap",
       }}
     >
-      {hasAccount ? "Мої чати →" : "Увійти"}
+      {hasAccount ? "Мої чати →" : "Вхід / Реєстрація"}
     </button>
+    {hasAccount && privateUnread > 0 && (
+      <span
+        key={unreadPulse}
+        className={`unread-badge${unreadPulse > 0 ? " pop" : ""}`}
+        aria-label={`Непрочитані: ${privateUnread}`}
+        style={{
+          position: "absolute",
+          left: -2,
+          bottom: -10,
+          zIndex: 2,
+          background: NOTIFY_BADGE,
+          minWidth: 22,
+          height: 22,
+          padding: "0 7px",
+          fontSize: 11,
+          boxShadow: neu(false, 2, 4),
+        }}
+      >
+        <span className="unread-badge-ring" style={{ background: NOTIFY_BADGE }} aria-hidden="true" />
+        <span className="unread-badge-num">{privateUnread > 99 ? "99+" : privateUnread}</span>
+      </span>
+    )}
+    </div>
   );
 
   const brandHeader = (

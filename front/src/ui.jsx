@@ -26,7 +26,7 @@ export function Avatar({ initials, color }) {
   );
 }
 
-export function NeuField({ type = "text", value, onChange, placeholder, onKey, onBlur, autoFocus, min, max }) {
+export function NeuField({ type = "text", value, onChange, placeholder, onKey, onBlur, autoFocus, min, max, trailing }) {
   const [visible, setVisible] = useState(false);
   const isPassword = type === "password";
 
@@ -37,7 +37,7 @@ export function NeuField({ type = "text", value, onChange, placeholder, onKey, o
       background: NEU_BG,
       borderRadius: 50,
       boxShadow: neu(true, 4, 8),
-      padding: isPassword ? "0 12px 0 20px" : "0 20px",
+      padding: (isPassword || trailing) ? "0 12px 0 20px" : "0 20px",
     }}>
       <input
         type={isPassword && visible ? "text" : type}
@@ -61,6 +61,7 @@ export function NeuField({ type = "text", value, onChange, placeholder, onKey, o
           minWidth: 0,
         }}
       />
+      {trailing}
       {isPassword && (
         <button
           type="button"
@@ -297,11 +298,17 @@ export function BooblifyLogo({ size } = {}) {
   );
 }
 
+function publicName(name, username) {
+  const trimmed = name && String(name).trim();
+  return trimmed || username || "";
+}
+
 export function Bubble({ msg, username, mine, palette, initials: initialsProp, animate = false, onEdit, onReply }) {
   const isMe = mine ?? msg.from === username;
   const canReply = !isMe && typeof onReply === "function";
   const editable = isMe && typeof onEdit === "function" && canEditMessage(msg, username);
-  const initials = initialsProp ?? (msg.from || "?").slice(0, 2).toUpperCase();
+  const shownName = publicName(msg.from_name, msg.from);
+  const initials = initialsProp ?? (shownName || "?").slice(0, 2).toUpperCase();
   const longPressRef = useRef(null);
   const startRef = useRef({ x: 0, y: 0, dragging: false, replied: false, pointerId: null, active: false });
   const [dragX, setDragX] = useState(0);
@@ -445,7 +452,7 @@ export function Bubble({ msg, username, mine, palette, initials: initialsProp, a
       }}>
         {!isMe && msg.from && (
           <span style={{ fontSize: 11, color: "#9ca3af", fontWeight: 700, marginBottom: 3, paddingLeft: 4 }}>
-            {msg.from}
+            {publicName(msg.from_name, msg.from)}
           </span>
         )}
         <div
@@ -483,7 +490,7 @@ export function Bubble({ msg, username, mine, palette, initials: initialsProp, a
               lineHeight: 1.35,
             }}>
               <div style={{ fontWeight: 800, color: "#c084a0", marginBottom: 2 }}>
-                {replyPreview.from}
+                {publicName(replyPreview.from_name, replyPreview.from)}
               </div>
               <div style={{
                 fontWeight: 600,
