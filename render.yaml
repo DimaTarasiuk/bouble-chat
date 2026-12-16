@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: bouble-chat
+    name: booblify
     runtime: docker
     plan: free
     region: frankfurt
