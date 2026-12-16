@@ -46,8 +46,12 @@ func (r *MessageRepository) Close() {
 }
 
 const messageColumns = `
-	m.id, m.user_id, COALESCE(mu.username, m.username), m.message_content, m.created_at,
-	rm.id, COALESCE(ru.username, rm.username), rm.message_content`
+	m.id, m.user_id, COALESCE(mu.username, m.username),
+	COALESCE(NULLIF(mu.display_name, ''), COALESCE(mu.username, m.username)),
+	m.message_content, m.created_at,
+	rm.id, COALESCE(ru.username, rm.username),
+	COALESCE(NULLIF(ru.display_name, ''), COALESCE(ru.username, rm.username)),
+	rm.message_content`
 
 const messageJoins = `
 	LEFT JOIN users mu ON mu.id = m.user_id
@@ -57,19 +61,24 @@ const messageJoins = `
 func scanMessage(row pgx.Row, extra ...any) (domain.Message, error) {
 	var m domain.Message
 	var replyID *int64
-	var replyFrom, replyText *string
+	var replyFrom, replyFromName, replyText *string
 	dest := append([]any{
-		&m.ID, &m.UserID, &m.From, &m.Text, &m.CreatedAt,
-		&replyID, &replyFrom, &replyText,
+		&m.ID, &m.UserID, &m.From, &m.FromName, &m.Text, &m.CreatedAt,
+		&replyID, &replyFrom, &replyFromName, &replyText,
 	}, extra...)
 	if err := row.Scan(dest...); err != nil {
 		return domain.Message{}, err
 	}
 	if replyID != nil && replyFrom != nil && replyText != nil {
+		fromName := ""
+		if replyFromName != nil {
+			fromName = *replyFromName
+		}
 		m.ReplyTo = &domain.ReplyPreview{
-			ID:   *replyID,
-			From: *replyFrom,
-			Text: *replyText,
+			ID:       *replyID,
+			From:     *replyFrom,
+			FromName: fromName,
+			Text:     *replyText,
 		}
 	}
 	return m, nil

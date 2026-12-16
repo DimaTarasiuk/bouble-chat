@@ -24,11 +24,13 @@ type UserRepository struct {
 }
 
 type ProfileUpdate struct {
-	Username  string
-	FirstName string
-	LastName  string
-	BirthDate *time.Time
-	Gender    string
+	Username      string
+	FirstName     string
+	LastName      string
+	BirthDate     *time.Time
+	Gender        string
+	DisplayName   *string
+	ProfilePublic *bool
 }
 
 type UserRepo interface {
@@ -61,14 +63,14 @@ func (r *UserRepository) Close() {
 	r.db.Close()
 }
 
-const userReturning = `id, username, role, first_name, last_name, birth_date, gender, last_seen_at, banned_at, ban_reason, password_hash, created_at`
+const userReturning = `id, username, role, first_name, last_name, birth_date, gender, display_name, profile_public, last_seen_at, banned_at, ban_reason, password_hash, created_at`
 
 func scanUser(row pgx.Row) (domain.User, error) {
 	var u domain.User
 	var birth *time.Time
 	err := row.Scan(
 		&u.ID, &u.Username, &u.Role,
-		&u.FirstName, &u.LastName, &birth, &u.Gender, &u.LastSeen,
+		&u.FirstName, &u.LastName, &birth, &u.Gender, &u.DisplayName, &u.ProfilePublic, &u.LastSeen,
 		&u.BannedAt, &u.BanReason,
 		&u.PassHash, &u.CreatedAt,
 	)
@@ -137,10 +139,11 @@ func (r *UserRepository) GetByUsername(ctx context.Context, username string) (do
 func (r *UserRepository) Search(ctx context.Context, query string, excludeID int64, limit int) ([]domain.User, error) {
 	users := make([]domain.User, 0)
 	rows, err := r.db.Query(ctx, `
-		SELECT id, username, role, gender, created_at
+		SELECT id, username, role, gender, display_name, created_at
 		FROM users
-		WHERE username ILIKE $1
-		  AND id <> $2
+		WHERE id <> $2
+		  AND profile_public = TRUE
+		  AND username ILIKE $1
 		ORDER BY username
 		LIMIT $3
 	`, query+"%", excludeID, limit)
@@ -151,7 +154,7 @@ func (r *UserRepository) Search(ctx context.Context, query string, excludeID int
 
 	for rows.Next() {
 		var u domain.User
-		if err := rows.Scan(&u.ID, &u.Username, &u.Role, &u.Gender, &u.CreatedAt); err != nil {
+		if err := rows.Scan(&u.ID, &u.Username, &u.Role, &u.Gender, &u.DisplayName, &u.CreatedAt); err != nil {
 			return nil, err
 		}
 		users = append(users, u)
@@ -204,10 +207,12 @@ func (r *UserRepository) UpdateProfile(ctx context.Context, userID int64, patch 
 		    first_name = $3,
 		    last_name = $4,
 		    birth_date = $5,
-		    gender = $6
+		    gender = $6,
+		    profile_public = COALESCE($7, profile_public),
+		    display_name = COALESCE($8, display_name)
 		WHERE id = $1
 		RETURNING `+userReturning+`
-	`, userID, patch.Username, patch.FirstName, patch.LastName, patch.BirthDate, patch.Gender))
+	`, userID, patch.Username, patch.FirstName, patch.LastName, patch.BirthDate, patch.Gender, patch.ProfilePublic, patch.DisplayName))
 	if err != nil {
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == "23505" {

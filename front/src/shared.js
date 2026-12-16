@@ -8,6 +8,7 @@ export const TOKEN_KEY = "chat_token";
 export const USER_KEY = "chat_username";
 export const ROLE_KEY = "chat_role";
 export const PROFILE_HINT_KEY = "chat_profile_hint_seen";
+export const SOUND_MUTE_KEY = "chat_sound_muted";
 
 export const isStaffRole = (role) => role === "head" || role === "admin";
 export const isHeadRole = (role) => role === "head";

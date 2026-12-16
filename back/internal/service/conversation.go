@@ -53,12 +53,20 @@ func NewConversationService(users repository.UserRepo, convs repository.Conversa
 
 func (s *ConversationService) SearchUsers(ctx context.Context, query string, excludeID int64) ([]domain.User, error) {
 	query = strings.TrimSpace(query)
+	browsePublic := query == "@"
+	if strings.HasPrefix(query, "@") {
+		query = strings.TrimSpace(strings.TrimPrefix(query, "@"))
+	}
 	query = strings.ReplaceAll(query, "%", "")
 	query = strings.ReplaceAll(query, "_", "")
-	if query == "" {
+	if query == "" && !browsePublic {
 		return []domain.User{}, nil
 	}
-	return s.users.Search(ctx, query, excludeID, 20)
+	limit := 20
+	if browsePublic {
+		limit = 200
+	}
+	return s.users.Search(ctx, query, excludeID, limit)
 }
 
 func (s *ConversationService) List(ctx context.Context, userID int64) ([]domain.Conversation, error) {
@@ -95,6 +103,7 @@ func (s *ConversationService) FindOrCreate(ctx context.Context, userID int64, pe
 		}
 		return domain.Conversation{}, err
 	}
+	created.PeerName = peer.PublicName()
 	return s.stampInbox(ctx, userID, created)
 }
 

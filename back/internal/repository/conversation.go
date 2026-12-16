@@ -44,7 +44,7 @@ func (r *ConversationRepository) Close() {
 	r.db.Close()
 }
 
-const conversationPeerColumns = `c.id, p.id, p.username, p.gender, c.created_at`
+const conversationPeerColumns = `c.id, p.id, p.username, COALESCE(NULLIF(p.display_name, ''), p.username), p.gender, c.created_at`
 
 const conversationPeerJoin = `
 	JOIN users p ON p.id = CASE WHEN c.initiator_id = $1 THEN c.recipient_id ELSE c.initiator_id END`
@@ -57,7 +57,7 @@ func (r *ConversationRepository) FindPair(ctx context.Context, userA, userB int6
 		`+conversationPeerJoin+`
 		WHERE LEAST(c.initiator_id, c.recipient_id) = LEAST($1::bigint, $2::bigint)
 		  AND GREATEST(c.initiator_id, c.recipient_id) = GREATEST($1::bigint, $2::bigint)
-	`, userA, userB).Scan(&c.ID, &c.PeerID, &c.Peer, &c.PeerGender, &c.CreatedAt)
+	`, userA, userB).Scan(&c.ID, &c.PeerID, &c.Peer, &c.PeerName, &c.PeerGender, &c.CreatedAt)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return domain.Conversation{}, ErrNotFound
@@ -139,7 +139,7 @@ func (r *ConversationRepository) listConversations(ctx context.Context, userID i
 	list := make([]domain.Conversation, 0)
 	for rows.Next() {
 		var c domain.Conversation
-		if err := rows.Scan(&c.ID, &c.PeerID, &c.Peer, &c.PeerGender, &c.CreatedAt, &c.UnreadCount); err != nil {
+		if err := rows.Scan(&c.ID, &c.PeerID, &c.Peer, &c.PeerName, &c.PeerGender, &c.CreatedAt, &c.UnreadCount); err != nil {
 			return nil, err
 		}
 		list = append(list, c)
@@ -155,7 +155,7 @@ func (r *ConversationRepository) GetByID(ctx context.Context, id, userID int64) 
 		`+conversationPeerJoin+`
 		WHERE c.id = $2
 		  AND (c.initiator_id = $1 OR c.recipient_id = $1)
-	`, userID, id).Scan(&c.ID, &c.PeerID, &c.Peer, &c.PeerGender, &c.CreatedAt)
+	`, userID, id).Scan(&c.ID, &c.PeerID, &c.Peer, &c.PeerName, &c.PeerGender, &c.CreatedAt)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return domain.Conversation{}, ErrNotFound

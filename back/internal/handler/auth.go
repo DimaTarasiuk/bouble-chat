@@ -134,11 +134,13 @@ func (h *AuthHandler) Me(w http.ResponseWriter, r *http.Request) {
 }
 
 type updateProfileRequest struct {
-	Username  string  `json:"username"`
-	FirstName string  `json:"first_name"`
-	LastName  string  `json:"last_name"`
-	BirthDate *string `json:"birth_date"`
-	Gender    string  `json:"gender"`
+	Username      string  `json:"username"`
+	FirstName     string  `json:"first_name"`
+	LastName      string  `json:"last_name"`
+	BirthDate     *string `json:"birth_date"`
+	Gender        string  `json:"gender"`
+	DisplayName   *string `json:"display_name"`
+	ProfilePublic *bool   `json:"profile_public"`
 }
 
 func (h *AuthHandler) UpdateProfile(w http.ResponseWriter, r *http.Request) {
@@ -154,11 +156,13 @@ func (h *AuthHandler) UpdateProfile(w http.ResponseWriter, r *http.Request) {
 	}
 
 	updated, token, err := h.svc.UpdateProfile(r.Context(), user.ID, service.ProfileInput{
-		Username:  req.Username,
-		FirstName: req.FirstName,
-		LastName:  req.LastName,
-		BirthDate: req.BirthDate,
-		Gender:    req.Gender,
+		Username:      req.Username,
+		FirstName:     req.FirstName,
+		LastName:      req.LastName,
+		BirthDate:     req.BirthDate,
+		Gender:        req.Gender,
+		DisplayName:   req.DisplayName,
+		ProfilePublic: req.ProfilePublic,
 	})
 	if err != nil {
 		switch {

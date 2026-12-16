@@ -117,11 +117,13 @@ func (s *AuthService) Me(ctx context.Context, userID int64) (domain.User, error)
 }
 
 type ProfileInput struct {
-	Username  string
-	FirstName string
-	LastName  string
-	BirthDate *string
-	Gender    string
+	Username      string
+	FirstName     string
+	LastName      string
+	BirthDate     *string
+	Gender        string
+	DisplayName   *string
+	ProfilePublic *bool
 }
 
 func (s *AuthService) UpdateProfile(ctx context.Context, userID int64, in ProfileInput) (domain.User, string, error) {
@@ -131,6 +133,15 @@ func (s *AuthService) UpdateProfile(ctx context.Context, userID int64, in Profil
 	}
 	if !domain.ValidGender(in.Gender) {
 		return domain.User{}, "", ErrInvalidProfile
+	}
+
+	var displayName *string
+	if in.DisplayName != nil {
+		name := strings.TrimSpace(*in.DisplayName)
+		if utf8.RuneCountInString(name) > 40 {
+			return domain.User{}, "", ErrInvalidProfile
+		}
+		displayName = &name
 	}
 
 	var birth *time.Time
@@ -146,11 +157,13 @@ func (s *AuthService) UpdateProfile(ctx context.Context, userID int64, in Profil
 	}
 
 	user, err := s.users.UpdateProfile(ctx, userID, repository.ProfileUpdate{
-		Username:  username,
-		FirstName: strings.TrimSpace(in.FirstName),
-		LastName:  strings.TrimSpace(in.LastName),
-		BirthDate: birth,
-		Gender:    in.Gender,
+		Username:      username,
+		FirstName:     strings.TrimSpace(in.FirstName),
+		LastName:      strings.TrimSpace(in.LastName),
+		BirthDate:     birth,
+		Gender:        in.Gender,
+		DisplayName:   displayName,
+		ProfilePublic: in.ProfilePublic,
 	})
 	if err != nil {
 		if errors.Is(err, repository.ErrUsernameTaken) {
