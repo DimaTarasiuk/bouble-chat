@@ -206,6 +206,10 @@ func (h *RandomHandler) GuestGone(guestID string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
+	if err := h.svc.DeleteConnection(ctx, guestID); err != nil {
+		log.Printf("random delete connection %s: %v", guestID, err)
+	}
+
 	sess, err := h.svc.Leave(ctx, guestID)
 	switch {
 	case err == nil:

@@ -18,6 +18,7 @@ var (
 	ErrAnnouncementInvalid = errors.New("invalid announcement")
 	ErrFeedbackInvalid     = errors.New("invalid feedback")
 	ErrAppVersionInvalid   = errors.New("invalid app version")
+	ErrStatsDetailInvalid  = errors.New("invalid stats detail kind")
 )
 
 const (
@@ -151,8 +152,37 @@ func (s *AdminService) Kick(ctx context.Context, actorID int64, username string)
 	return target, nil
 }
 
-func (s *AdminService) Stats(ctx context.Context, onlineUserIDs []int64) (domain.Stats, error) {
-	return s.admin.Stats(ctx, onlineUserIDs)
+func (s *AdminService) Stats(ctx context.Context, onlineUserIDs []int64, randomConnected []string) (domain.Stats, error) {
+	return s.admin.Stats(ctx, onlineUserIDs, randomConnected)
+}
+
+func (s *AdminService) StatsDetail(ctx context.Context, kind, platform string, onlineUserIDs []int64, randomConnected []string) ([]domain.StatsPerson, error) {
+	switch kind {
+	case "online":
+		return s.admin.UsersByIDs(ctx, onlineUserIDs)
+	case "registrations_today":
+		return s.admin.RegistrationsList(ctx, true, 200)
+	case "registrations_total":
+		return s.admin.RegistrationsList(ctx, false, 200)
+	case "logins_today":
+		return s.admin.LoginsTodayList(ctx, platform, 200)
+	case "logins_platform", "logins_total":
+		return s.admin.LoginsPlatformList(ctx, platform, 200)
+	case "opens_today":
+		return s.admin.OpensList(ctx, true, 200)
+	case "opens_total":
+		return s.admin.OpensList(ctx, false, 200)
+	case "messages_today":
+		return s.admin.TopMessagers(ctx, true, 50)
+	case "messages_total":
+		return s.admin.TopMessagers(ctx, false, 50)
+	case "random_waiting":
+		return s.admin.RandomWaitingList(ctx, randomConnected, 200)
+	case "random_online", "random_total":
+		return s.admin.RandomLiveList(ctx, randomConnected, 200)
+	default:
+		return nil, ErrStatsDetailInvalid
+	}
 }
 
 const (

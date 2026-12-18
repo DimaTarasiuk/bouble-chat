@@ -16,36 +16,77 @@ type Feedback struct {
 	CreatedAt time.Time `json:"created_at"`
 }
 
-type PeriodCounts struct {
+type CountTodayTotal struct {
 	Today int `json:"today"`
-	Week  int `json:"week"`
-	Month int `json:"month"`
+	Total int `json:"total"`
 }
 
-type TopUser struct {
-	Username string `json:"username"`
-	Messages int    `json:"messages"`
+type MessageStats struct {
+	Today      int     `json:"today"`
+	Total      int     `json:"total"`
+	AvgDay     float64 `json:"avg_day"`
+	AvgMonth   float64 `json:"avg_month"`
+	BytesToday int64   `json:"bytes_today"`
+	BytesTotal int64   `json:"bytes_total"`
 }
 
-type OnlinePoint struct {
-	At    time.Time `json:"at"`
-	Count int       `json:"count"`
+type LoginsToday struct {
+	Web         int `json:"web"`
+	PWAIOS      int `json:"pwa-ios"`
+	PWAAndroid  int `json:"pwa-android"`
+	IOS         int `json:"ios"`
+	Android     int `json:"android"`
+	Windows     int `json:"windows"`
+	Mac         int `json:"mac"`
 }
 
-type DayCount struct {
-	Date  string `json:"date"`
-	Count int    `json:"count"`
+type RandomLiveStats struct {
+	Waiting   int `json:"waiting"`
+	OnlineNow int `json:"online_now"`
+	Total     int `json:"total"` // alias of online_now (waiting + active chatting)
 }
 
 type Stats struct {
-	TotalUsers         int           `json:"total_users"`
-	OnlineNow          int           `json:"online_now"`
-	DAU                int           `json:"dau"`
-	Registrations      PeriodCounts  `json:"registrations"`
-	Messages           PeriodCounts  `json:"messages"`
-	TopUsers           []TopUser     `json:"top_users"`
-	OnlineSeries       []OnlinePoint `json:"online_series"`
-	RegistrationsByDay []DayCount    `json:"registrations_by_day"`
+	OnlineNow     int             `json:"online_now"`
+	Registrations CountTodayTotal `json:"registrations"`
+	Opens         CountTodayTotal `json:"opens"`
+	LoginsToday   LoginsToday     `json:"logins_today"`
+	LoginsTotal   LoginsToday     `json:"logins_total"`
+	Messages      MessageStats    `json:"messages"`
+	Random        RandomLiveStats `json:"random"`
+}
+
+// StatsPerson is a row in stats drill-down lists.
+type StatsPerson struct {
+	Username   string     `json:"username,omitempty"`
+	Gender     string     `json:"gender"`
+	CreatedAt  *time.Time `json:"created_at,omitempty"`
+	LastSeen   *time.Time `json:"last_seen,omitempty"`
+	Platform   string     `json:"platform,omitempty"`
+	Messages   int        `json:"messages,omitempty"`
+	Age        string     `json:"age,omitempty"`
+	SeekGender string     `json:"seek_gender,omitempty"`
+	SeekAge    string     `json:"seek_age,omitempty"`
+	Status     string     `json:"status,omitempty"` // waiting | chatting | today
+	Today      bool       `json:"today,omitempty"`
+}
+
+// ValidClientPlatforms are accepted values for presence ?platform=.
+var ValidClientPlatforms = map[string]bool{
+	"web":         true,
+	"pwa-ios":     true,
+	"pwa-android": true,
+	"ios":         true,
+	"android":     true,
+	"windows":     true,
+	"mac":         true,
+}
+
+func NormalizeClientPlatform(p string) string {
+	if ValidClientPlatforms[p] {
+		return p
+	}
+	return ""
 }
 
 type Registration struct {

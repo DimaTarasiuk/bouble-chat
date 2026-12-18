@@ -25,8 +25,27 @@ export const MIN_PASSWORD_LEN = 6;
 export const MAX_MESSAGE_LEN = 1000;
 export const MESSAGES_PAGE_SIZE = 50;
 
+/** Client platform for stats: web | pwa-ios | pwa-android */
+export const detectClientPlatform = () => {
+  if (typeof navigator === "undefined" || typeof window === "undefined") return "web";
+  const ua = navigator.userAgent || "";
+  const isIOS = /iPad|iPhone|iPod/.test(ua)
+    || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  const isAndroid = /Android/i.test(ua);
+  const isStandalone = window.matchMedia?.("(display-mode: standalone)")?.matches
+    || window.navigator.standalone === true;
+  if (isStandalone && isIOS) return "pwa-ios";
+  if (isStandalone && isAndroid) return "pwa-android";
+  return "web";
+};
+
 export const openSocket = (path, token = localStorage.getItem(TOKEN_KEY) || "") =>
   new WebSocket(`${API_URL.replace(/^http/, "ws")}${path}`, ["bearer", token]);
+
+export const openPresenceSocket = (token = localStorage.getItem(TOKEN_KEY) || "") => {
+  const platform = encodeURIComponent(detectClientPlatform());
+  return openSocket(`/ws/presence?platform=${platform}`, token);
+};
 
 export const clearSession = () => {
   localStorage.removeItem(TOKEN_KEY);

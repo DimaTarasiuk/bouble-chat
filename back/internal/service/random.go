@@ -184,6 +184,30 @@ func (s *RandomService) PruneQueue(ctx context.Context, connected []string, queu
 	return s.repo.PruneQueue(ctx, connected, queuedBefore)
 }
 
+func (s *RandomService) PruneAbandonedSessions(ctx context.Context, connected []string, idleBefore time.Time) (int64, error) {
+	return s.repo.PruneAbandonedSessions(ctx, connected, idleBefore)
+}
+
+func (s *RandomService) UpsertConnection(ctx context.Context, guestID string) error {
+	return s.repo.UpsertConnection(ctx, guestID)
+}
+
+func (s *RandomService) TouchConnections(ctx context.Context, guestIDs []string) error {
+	return s.repo.TouchConnections(ctx, guestIDs)
+}
+
+func (s *RandomService) DeleteConnection(ctx context.Context, guestID string) error {
+	return s.repo.DeleteConnection(ctx, guestID)
+}
+
+func (s *RandomService) ListFreshConnections(ctx context.Context, staleBefore time.Time) ([]string, error) {
+	return s.repo.ListFreshConnections(ctx, staleBefore)
+}
+
+func (s *RandomService) PruneStaleConnections(ctx context.Context, staleBefore time.Time) (int64, error) {
+	return s.repo.PruneStaleConnections(ctx, staleBefore)
+}
+
 func (s *RandomService) ListSessionsAdmin(ctx context.Context, status string, limit int, beforeID int64) ([]domain.RandomSessionAdmin, error) {
 	if status != "" && status != "all" && status != domain.RandomSessionActive && status != domain.RandomSessionEnded {
 		return nil, ErrInvalidPrefs
