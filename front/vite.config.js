@@ -17,6 +17,8 @@ export default defineConfig({
         'pwa-512.png',
         'pwa-192-maskable.png',
         'pwa-512-maskable.png',
+        'fonts/nunito.css',
+        'fonts/*.woff2',
       ],
       manifest: {
         name: 'Booblify',
