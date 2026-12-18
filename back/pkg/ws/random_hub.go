@@ -10,25 +10,27 @@ import (
 )
 
 type RandomHub struct {
-	upgrader websocket.Upgrader
-	grace    time.Duration
-	onGone   func(guestID string)
+	upgrader  websocket.Upgrader
+	grace     time.Duration
+	onConnect func(guestID string)
+	onGone    func(guestID string)
 
 	mu      sync.Mutex
 	clients map[string]*Client
 	timers  map[string]*time.Timer
 }
 
-func NewRandomHub(checkOrigin func(r *http.Request) bool, grace time.Duration, onGone func(guestID string)) *RandomHub {
+func NewRandomHub(checkOrigin func(r *http.Request) bool, grace time.Duration, onConnect, onGone func(guestID string)) *RandomHub {
 	return &RandomHub{
 		upgrader: websocket.Upgrader{
 			CheckOrigin:  checkOrigin,
 			Subprotocols: []string{AuthSubprotocol},
 		},
-		grace:   grace,
-		onGone:  onGone,
-		clients: make(map[string]*Client),
-		timers:  make(map[string]*time.Timer),
+		grace:     grace,
+		onConnect: onConnect,
+		onGone:    onGone,
+		clients:   make(map[string]*Client),
+		timers:    make(map[string]*time.Timer),
 	}
 }
 
@@ -56,6 +58,10 @@ func (h *RandomHub) Serve(w http.ResponseWriter, r *http.Request, guestID string
 		delete(h.timers, guestID)
 	}
 	h.mu.Unlock()
+
+	if h.onConnect != nil {
+		h.onConnect(guestID)
+	}
 
 	go client.readPump()
 	go client.writePump()

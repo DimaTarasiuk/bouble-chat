@@ -19,6 +19,7 @@ import {
   neu,
   onlineColor,
   openSocket,
+  openPresenceSocket,
   useMediaQuery,
 } from "./shared.js";
 import { AppStyles, Avatar, BooblifyLogo, Bubble, NeuField } from "./ui.jsx";
@@ -498,7 +499,7 @@ export default function RandomPage({ onOpenAccount }) {
       .catch(() => {});
 
     const connect = () => {
-      ws = openSocket("/ws/presence");
+      ws = openPresenceSocket();
       ws.onmessage = (event) => {
         if (stopped) return;
         try {

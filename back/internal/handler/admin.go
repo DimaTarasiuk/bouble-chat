@@ -8,6 +8,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 
 	"chat.com/internal/domain"
 	"chat.com/internal/repository"
@@ -17,13 +18,14 @@ import (
 )
 
 type AdminHandler struct {
-	svc    *service.AdminService
-	random *service.RandomService
-	hub    *ws.Hub
+	svc       *service.AdminService
+	random    *service.RandomService
+	hub       *ws.Hub
+	randomHub *ws.RandomHub
 }
 
-func NewAdmin(svc *service.AdminService, random *service.RandomService, hub *ws.Hub) *AdminHandler {
-	return &AdminHandler{svc: svc, random: random, hub: hub}
+func NewAdmin(svc *service.AdminService, random *service.RandomService, hub *ws.Hub, randomHub *ws.RandomHub) *AdminHandler {
+	return &AdminHandler{svc: svc, random: random, hub: hub, randomHub: randomHub}
 }
 
 func (h *AdminHandler) isOnline(userID int64) bool {
@@ -96,17 +98,50 @@ func (h *AdminHandler) Kick(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
 
+// randomConnectedTTL: connections fresher than this count as online for stats.
+const randomConnectedTTL = 3 * time.Minute
+
+func (h *AdminHandler) randomConnected(ctx context.Context) []string {
+	if h.random == nil {
+		return []string{}
+	}
+	ids, err := h.random.ListFreshConnections(ctx, time.Now().Add(-randomConnectedTTL))
+	if err != nil {
+		return []string{}
+	}
+	return ids
+}
+
 func (h *AdminHandler) Stats(w http.ResponseWriter, r *http.Request) {
 	var online []int64
 	if h.hub != nil {
 		online = h.hub.OnlineUserIDs()
 	}
-	stats, err := h.svc.Stats(r.Context(), online)
+	stats, err := h.svc.Stats(r.Context(), online, h.randomConnected(r.Context()))
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "internal server error")
 		return
 	}
 	writeJSON(w, http.StatusOK, stats)
+}
+
+func (h *AdminHandler) StatsDetail(w http.ResponseWriter, r *http.Request) {
+	kind := strings.TrimSpace(r.URL.Query().Get("kind"))
+	platform := strings.TrimSpace(r.URL.Query().Get("platform"))
+	var online []int64
+	if h.hub != nil {
+		online = h.hub.OnlineUserIDs()
+	}
+	list, err := h.svc.StatsDetail(r.Context(), kind, platform, online, h.randomConnected(r.Context()))
+	if err != nil {
+		if errors.Is(err, service.ErrStatsDetailInvalid) {
+			writeError(w, http.StatusBadRequest, "invalid kind")
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "internal server error")
+		return
+	}
+	writeJSON(w, http.StatusOK, list)
 }
 
 func (h *AdminHandler) Registrations(w http.ResponseWriter, r *http.Request) {

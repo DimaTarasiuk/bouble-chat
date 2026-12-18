@@ -27,6 +27,7 @@ import {
   MAX_MESSAGE_LEN,
   MESSAGES_PAGE_SIZE,
   openSocket,
+  openPresenceSocket,
   EMOJIS,
   PANE_DIVIDER,
   DESKTOP_QUERY,
@@ -1151,11 +1152,24 @@ function ConversationsScreen({
   };
 
   const showSearch = listMode === "chats" && query.trim().length > 0;
-  const filteredAdminUsers = (adminUsers || []).filter((u) => {
-    const q = query.trim().toLowerCase();
-    if (!q) return true;
-    return (u.username || "").toLowerCase().includes(q);
-  });
+  const filteredAdminUsers = (adminUsers || [])
+    .filter((u) => {
+      const q = query.trim().toLowerCase();
+      if (!q) return true;
+      return (u.username || "").toLowerCase().includes(q);
+    })
+    .slice()
+    .sort((a, b) => {
+      const aOn = !!(a.online || online.has(a.username)) ? 1 : 0;
+      const bOn = !!(b.online || online.has(b.username)) ? 1 : 0;
+      if (bOn !== aOn) return bOn - aOn;
+      const aSeen = a.last_seen ? Date.parse(a.last_seen) : 0;
+      const bSeen = b.last_seen ? Date.parse(b.last_seen) : 0;
+      if (bSeen !== aSeen) return bSeen - aSeen;
+      return String(a.username || "").localeCompare(String(b.username || ""), undefined, {
+        sensitivity: "base",
+      });
+    });
 
   const formatLastSeen = (iso) => formatDateTime(iso, "ще не заходив");
 
@@ -1166,7 +1180,7 @@ function ConversationsScreen({
           {[
             { id: "chats", label: "Чати" },
             { id: "users", label: "Юзери" },
-            { id: "stats", label: "Статистика" },
+            { id: "stats", label: "stats" },
             { id: "random", label: "Інкогніто" },
             { id: "news", label: "Оголошення" },
           ].map((tab) => {
@@ -1271,7 +1285,7 @@ function ConversationsScreen({
         {listMode === "stats" ? (
           statsInMain ? (
             <div style={{ textAlign: "center", fontSize: 13, fontWeight: 600, color: "#9ca3af", marginTop: 24, padding: "0 12px" }}>
-              Статистика відкрита праворуч →
+              stats відкрито праворуч →
             </div>
           ) : (
             <StatsPanel />
@@ -1688,7 +1702,7 @@ export default function ChatPage({ onOpenRandom }) {
     let retry = null;
 
     const connect = () => {
-      ws = openSocket("/ws/presence");
+      ws = openPresenceSocket();
 
     ws.onmessage = (e) => {
       if (stopped) return;

@@ -232,3 +232,13 @@ func (s *AuthService) Authorize(ctx context.Context, userID int64, issuedAt time
 func (s *AuthService) TouchLastSeen(ctx context.Context, userID int64) error {
 	return s.users.TouchLastSeen(ctx, userID)
 }
+
+func (s *AuthService) RecordPresence(ctx context.Context, userID int64, platform string) error {
+	if err := s.users.TouchLastSeen(ctx, userID); err != nil {
+		return err
+	}
+	if err := s.users.RecordPlatformDay(ctx, userID, platform); err != nil {
+		return err
+	}
+	return s.users.RecordAppOpen(ctx, userID, platform)
+}

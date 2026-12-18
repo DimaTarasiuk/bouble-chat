@@ -57,7 +57,10 @@ func main() {
 	adminSvc := service.NewAdminService(userRepo, adminRepo)
 	randomSvc := service.NewRandomService(randomRepo)
 
-	allowedOrigins := []string{"http://localhost:*"}
+	allowedOrigins := []string{
+		"http://localhost:*",
+		"http://127.0.0.1:*",
+	}
 	for origin := range strings.SplitSeq(os.Getenv("FRONTEND_URL"), ",") {
 		if origin = strings.TrimSpace(strings.TrimSuffix(origin, "/")); origin != "" {
 			allowedOrigins = append(allowedOrigins, origin)
@@ -69,15 +72,31 @@ func main() {
 		defer cancel()
 		_ = authSvc.TouchLastSeen(ctx, userID)
 	}
-	hub := ws.NewHub(originChecker(allowedOrigins), touchLastSeen, touchLastSeen)
+	recordPresence := func(userID int64, platform string) {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = authSvc.RecordPresence(ctx, userID, platform)
+	}
+	hub := ws.NewHub(originChecker(allowedOrigins), recordPresence, touchLastSeen)
 	hub.SetAppUpdateProvider(adminSvc.AppUpdatePayload)
 	go hub.Run(ctx)
 	go recordOnlineSnapshots(ctx, adminSvc, hub)
 
 	var randomH *handler.RandomHandler
-	randomHub := ws.NewRandomHub(originChecker(allowedOrigins), randomReconnectGrace, func(guestID string) {
-		randomH.GuestGone(guestID)
-	})
+	randomHub := ws.NewRandomHub(
+		originChecker(allowedOrigins),
+		randomReconnectGrace,
+		func(guestID string) {
+			c, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			if err := randomSvc.UpsertConnection(c, guestID); err != nil {
+				log.Printf("random upsert connection %s: %v", guestID, err)
+			}
+		},
+		func(guestID string) {
+			randomH.GuestGone(guestID)
+		},
+	)
 	randomH = handler.NewRandom(randomSvc, randomHub, secret)
 	go pruneRandomQueue(ctx, randomSvc, randomHub)
 
@@ -91,7 +110,7 @@ func main() {
 
 	authH := handler.NewAuth(authSvc, secret, hub)
 	chatH := handler.NewConversation(chatSvc, hub)
-	adminH := handler.NewAdmin(adminSvc, randomSvc, hub)
+	adminH := handler.NewAdmin(adminSvc, randomSvc, hub, randomHub)
 
 	r.Get("/health", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -144,6 +163,7 @@ func main() {
 			r.Post("/users/{username}/unban", adminH.Unban)
 			r.Post("/users/{username}/kick", adminH.Kick)
 			r.Get("/stats", adminH.Stats)
+			r.Get("/stats/detail", adminH.StatsDetail)
 			r.Get("/registrations", adminH.Registrations)
 			r.Get("/announcements", adminH.ListAnnouncements)
 			r.Post("/announcements", adminH.CreateAnnouncement)
@@ -288,20 +308,54 @@ func recordOnlineSnapshots(ctx context.Context, svc *service.AdminService, hub *
 const randomReconnectGrace = 90 * time.Second
 
 func pruneRandomQueue(ctx context.Context, svc *service.RandomService, hub *ws.RandomHub) {
-	ticker := time.NewTicker(5 * time.Minute)
+	ticker := time.NewTicker(1 * time.Minute)
 	defer ticker.Stop()
-	for {
-		cutoff := time.Now()
+	startup := true
+	run := func() {
+		now := time.Now()
 		pruneCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-		if err := svc.PruneQueue(pruneCtx, hub.ConnectedIDs(), cutoff); err != nil {
+		defer cancel()
+
+		local := hub.ConnectedIDs()
+		if err := svc.TouchConnections(pruneCtx, local); err != nil {
+			log.Printf("random touch connections failed: %v", err)
+		}
+		staleBefore := now.Add(-2 * randomReconnectGrace)
+		if _, err := svc.PruneStaleConnections(pruneCtx, staleBefore); err != nil {
+			log.Printf("random stale connections prune failed: %v", err)
+		}
+
+		connected, err := svc.ListFreshConnections(pruneCtx, staleBefore)
+		if err != nil {
+			log.Printf("random list connections failed: %v", err)
+			connected = local
+		}
+
+		// Skip queue rows younger than reconnect grace (Start → WS race).
+		queueCutoff := now.Add(-randomReconnectGrace)
+		if err := svc.PruneQueue(pruneCtx, connected, queueCutoff); err != nil {
 			log.Printf("random queue prune failed: %v", err)
 		}
-		cancel()
 
+		idleBefore := now.Add(-randomReconnectGrace)
+		if startup {
+			idleBefore = now // end all abandoned actives immediately after restart
+			startup = false
+		}
+		n, err := svc.PruneAbandonedSessions(pruneCtx, connected, idleBefore)
+		if err != nil {
+			log.Printf("random session prune failed: %v", err)
+		} else if n > 0 {
+			log.Printf("random session prune: ended %d abandoned active session(s)", n)
+		}
+	}
+	run()
+	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
+			run()
 		}
 	}
 }

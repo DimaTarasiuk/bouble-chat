@@ -42,6 +42,8 @@ type UserRepo interface {
 	UpdateRole(ctx context.Context, username, role string) (domain.User, error)
 	UpdateProfile(ctx context.Context, userID int64, patch ProfileUpdate) (domain.User, error)
 	TouchLastSeen(ctx context.Context, id int64) error
+	RecordPlatformDay(ctx context.Context, id int64, platform string) error
+	RecordAppOpen(ctx context.Context, id int64, platform string) error
 	GetAuthState(ctx context.Context, id int64) (domain.AuthState, error)
 	HiddenCode(ctx context.Context, userID int64) (string, string, error)
 	SetHiddenCode(ctx context.Context, userID int64, code, hash string) (bool, error)
@@ -248,6 +250,30 @@ func (r *UserRepository) TouchLastSeen(ctx context.Context, id int64) error {
 		SET last_seen_at = NOW()
 		WHERE id = $1
 	`, id)
+	return err
+}
+
+const kyivTodaySQL = `(CURRENT_TIMESTAMP AT TIME ZONE 'Europe/Kyiv')::date`
+
+func (r *UserRepository) RecordPlatformDay(ctx context.Context, id int64, platform string) error {
+	platform = domain.NormalizeClientPlatform(platform)
+	if platform == "" {
+		return nil
+	}
+	_, err := r.db.Exec(ctx, `
+		INSERT INTO user_platform_days (user_id, day, platform)
+		VALUES ($1, `+kyivTodaySQL+`, $2)
+		ON CONFLICT (user_id, day, platform) DO NOTHING
+	`, id, platform)
+	return err
+}
+
+func (r *UserRepository) RecordAppOpen(ctx context.Context, id int64, platform string) error {
+	platform = domain.NormalizeClientPlatform(platform)
+	_, err := r.db.Exec(ctx, `
+		INSERT INTO user_app_opens (user_id, platform, opened_at)
+		VALUES ($1, $2, NOW())
+	`, id, platform)
 	return err
 }
 

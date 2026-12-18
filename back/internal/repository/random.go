@@ -26,6 +26,12 @@ type RandomRepo interface {
 	Enqueue(ctx context.Context, guest domain.RandomGuest) (*domain.RandomGuest, int64, error)
 	Dequeue(ctx context.Context, guestID string) error
 	PruneQueue(ctx context.Context, keep []string, queuedBefore time.Time) error
+	PruneAbandonedSessions(ctx context.Context, keep []string, idleBefore time.Time) (int64, error)
+	UpsertConnection(ctx context.Context, guestID string) error
+	TouchConnections(ctx context.Context, guestIDs []string) error
+	DeleteConnection(ctx context.Context, guestID string) error
+	ListFreshConnections(ctx context.Context, staleBefore time.Time) ([]string, error)
+	PruneStaleConnections(ctx context.Context, staleBefore time.Time) (int64, error)
 	ActiveSession(ctx context.Context, guestID string) (domain.RandomSession, error)
 	EndActiveSession(ctx context.Context, guestID string) (domain.RandomSession, error)
 	CreateMessage(ctx context.Context, sessionID int64, fromGuest, text string, replyToID *int64) (domain.RandomMessage, error)
@@ -159,6 +165,82 @@ func (r *RandomRepository) PruneQueue(ctx context.Context, keep []string, queued
 		WHERE created_at < $2 AND NOT (guest_id::text = ANY($1::text[]))
 	`, keep, queuedBefore)
 	return err
+}
+
+// PruneAbandonedSessions ends active chats where neither guest is connected
+// and the session has been idle since before idleBefore (covers server restarts
+// that drop reconnect grace timers).
+func (r *RandomRepository) PruneAbandonedSessions(ctx context.Context, keep []string, idleBefore time.Time) (int64, error) {
+	if keep == nil {
+		keep = []string{}
+	}
+	tag, err := r.db.Exec(ctx, `
+		UPDATE random.sessions
+		SET status = 'ended', ended_at = NOW()
+		WHERE status = 'active'
+		  AND NOT (guest_a::text = ANY($1::text[]))
+		  AND NOT (guest_b::text = ANY($1::text[]))
+		  AND COALESCE(last_message_at, created_at) < $2
+	`, keep, idleBefore)
+	if err != nil {
+		return 0, err
+	}
+	return tag.RowsAffected(), nil
+}
+
+func (r *RandomRepository) UpsertConnection(ctx context.Context, guestID string) error {
+	_, err := r.db.Exec(ctx, `
+		INSERT INTO random.connections (guest_id, last_seen)
+		VALUES ($1::uuid, NOW())
+		ON CONFLICT (guest_id) DO UPDATE SET last_seen = NOW()
+	`, guestID)
+	return err
+}
+
+func (r *RandomRepository) TouchConnections(ctx context.Context, guestIDs []string) error {
+	if len(guestIDs) == 0 {
+		return nil
+	}
+	_, err := r.db.Exec(ctx, `
+		UPDATE random.connections
+		SET last_seen = NOW()
+		WHERE guest_id::text = ANY($1::text[])
+	`, guestIDs)
+	return err
+}
+
+func (r *RandomRepository) DeleteConnection(ctx context.Context, guestID string) error {
+	_, err := r.db.Exec(ctx, `DELETE FROM random.connections WHERE guest_id = $1::uuid`, guestID)
+	return err
+}
+
+func (r *RandomRepository) ListFreshConnections(ctx context.Context, staleBefore time.Time) ([]string, error) {
+	rows, err := r.db.Query(ctx, `
+		SELECT guest_id::text FROM random.connections WHERE last_seen >= $1
+	`, staleBefore)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]string, 0)
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
+}
+
+func (r *RandomRepository) PruneStaleConnections(ctx context.Context, staleBefore time.Time) (int64, error) {
+	tag, err := r.db.Exec(ctx, `
+		DELETE FROM random.connections WHERE last_seen < $1
+	`, staleBefore)
+	if err != nil {
+		return 0, err
+	}
+	return tag.RowsAffected(), nil
 }
 
 const sessionSelect = `

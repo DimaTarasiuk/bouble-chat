@@ -39,6 +39,7 @@ type Client struct {
 	userID         int64
 	username       string
 	guestID        string
+	platform       string
 }
 
 type onlineSnapshot struct {
@@ -50,37 +51,40 @@ type Hub struct {
 	upgrader    websocket.Upgrader
 	clients     map[*Client]bool
 	online      map[int64]int
-	names       map[int64]string
-	broadcast   chan envelope
-	notifyUser  chan userEnvelope
-	kickUser    chan userEnvelope
-	presenceAll chan []byte
-	onlineReq   chan chan onlineSnapshot
-	register    chan *Client
-	unregister  chan *Client
-	onOnline    func(userID int64)
-	onOffline   func(userID int64)
-	appUpdate   func() map[string]any
+	// presenceOnline counts /ws/presence sockets only (opens track this, not chat WS).
+	presenceOnline map[int64]int
+	names          map[int64]string
+	broadcast      chan envelope
+	notifyUser     chan userEnvelope
+	kickUser       chan userEnvelope
+	presenceAll    chan []byte
+	onlineReq      chan chan onlineSnapshot
+	register       chan *Client
+	unregister     chan *Client
+	onPresenceConnect func(userID int64, platform string)
+	onOffline         func(userID int64)
+	appUpdate         func() map[string]any
 }
 
-func NewHub(checkOrigin func(r *http.Request) bool, onOnline, onOffline func(userID int64)) *Hub {
+func NewHub(checkOrigin func(r *http.Request) bool, onPresenceConnect func(userID int64, platform string), onOffline func(userID int64)) *Hub {
 	return &Hub{
 		upgrader: websocket.Upgrader{
 			CheckOrigin:  checkOrigin,
 			Subprotocols: []string{AuthSubprotocol},
 		},
-		clients:     make(map[*Client]bool),
-		online:      make(map[int64]int),
-		names:       make(map[int64]string),
-		broadcast:   make(chan envelope, 100),
-		notifyUser:  make(chan userEnvelope, 100),
-		kickUser:    make(chan userEnvelope, 16),
-		presenceAll: make(chan []byte, 16),
-		onlineReq:   make(chan chan onlineSnapshot, 16),
-		register:    make(chan *Client, 64),
-		unregister:  make(chan *Client, 64),
-		onOnline:    onOnline,
-		onOffline:   onOffline,
+		clients:           make(map[*Client]bool),
+		online:            make(map[int64]int),
+		presenceOnline:    make(map[int64]int),
+		names:             make(map[int64]string),
+		broadcast:         make(chan envelope, 100),
+		notifyUser:        make(chan userEnvelope, 100),
+		kickUser:          make(chan userEnvelope, 16),
+		presenceAll:       make(chan []byte, 16),
+		onlineReq:         make(chan chan onlineSnapshot, 16),
+		register:          make(chan *Client, 64),
+		unregister:        make(chan *Client, 64),
+		onPresenceConnect: onPresenceConnect,
+		onOffline:         onOffline,
 	}
 }
 
@@ -158,12 +162,14 @@ func (h *Hub) Run(ctx context.Context) {
 			log.Printf("Client registered (%s). Total clients: %d", client.username, len(h.clients))
 			if wasOffline {
 				h.fanoutPresence(client.username, true)
-				if h.onOnline != nil {
-					userID := client.userID
-					go h.onOnline(userID)
-				}
 			}
 			if client.conversationID == 0 {
+				firstPresence := h.presenceOnline[client.userID] == 0
+				h.presenceOnline[client.userID]++
+				if firstPresence && h.onPresenceConnect != nil {
+					userID, platform := client.userID, client.platform
+					go h.onPresenceConnect(userID, platform)
+				}
 				h.sendSnapshot(client)
 			}
 
@@ -228,12 +234,20 @@ func (h *Hub) removeClient(client *Client) {
 	delete(h.clients, client)
 	close(client.send)
 
+	if client.conversationID == 0 {
+		h.presenceOnline[client.userID]--
+		if h.presenceOnline[client.userID] <= 0 {
+			delete(h.presenceOnline, client.userID)
+		}
+	}
+
 	h.online[client.userID]--
 	if h.online[client.userID] > 0 {
 		log.Printf("Client unregistered (%s). Total clients: %d", client.username, len(h.clients))
 		return
 	}
 	delete(h.online, client.userID)
+	delete(h.presenceOnline, client.userID)
 	name := h.names[client.userID]
 	delete(h.names, client.userID)
 	log.Printf("Client unregistered (%s). Total clients: %d", client.username, len(h.clients))
@@ -340,7 +354,7 @@ func (c *Client) writePump() {
 	}
 }
 
-func (h *Hub) serve(w http.ResponseWriter, r *http.Request, conversationID, userID int64, username string) {
+func (h *Hub) serve(w http.ResponseWriter, r *http.Request, conversationID, userID int64, username, platform string) {
 	conn, err := h.upgrader.Upgrade(w, r, nil)
 	if err != nil {
 		log.Printf("Upgrade failed: %v", err)
@@ -353,6 +367,7 @@ func (h *Hub) serve(w http.ResponseWriter, r *http.Request, conversationID, user
 		conversationID: conversationID,
 		userID:         userID,
 		username:       username,
+		platform:       platform,
 	}
 	client.release = func() { h.unregister <- client }
 
@@ -362,9 +377,9 @@ func (h *Hub) serve(w http.ResponseWriter, r *http.Request, conversationID, user
 }
 
 func (h *Hub) ServeConversation(w http.ResponseWriter, r *http.Request, conversationID, userID int64, username string) {
-	h.serve(w, r, conversationID, userID, username)
+	h.serve(w, r, conversationID, userID, username, "")
 }
 
-func (h *Hub) ServePresence(w http.ResponseWriter, r *http.Request, userID int64, username string) {
-	h.serve(w, r, 0, userID, username)
+func (h *Hub) ServePresence(w http.ResponseWriter, r *http.Request, userID int64, username, platform string) {
+	h.serve(w, r, 0, userID, username, platform)
 }

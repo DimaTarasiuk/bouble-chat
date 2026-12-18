@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strconv"
 
+	"chat.com/internal/domain"
 	"chat.com/internal/repository"
 	"chat.com/internal/service"
 	"chat.com/pkg/ws"
@@ -395,5 +396,6 @@ func (h *ConversationHandler) ServePresence(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	h.hub.ServePresence(w, r, user.ID, user.Username)
+	platform := domain.NormalizeClientPlatform(r.URL.Query().Get("platform"))
+	h.hub.ServePresence(w, r, user.ID, user.Username, platform)
 }
