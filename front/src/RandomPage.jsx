@@ -803,7 +803,7 @@ export default function RandomPage({ onOpenAccount }) {
               flex: 1, border: "none", outline: "none",
               background: "transparent",
               fontFamily: "'Nunito', sans-serif",
-              fontSize: 13, fontWeight: 600,
+              fontSize: 16, fontWeight: 600,
               color: "#4b5563", padding: "13px 0",
               minWidth: 0,
             }}

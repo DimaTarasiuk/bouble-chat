@@ -108,7 +108,7 @@ export default function FeedbackForm({ onClose }) {
                   resize: "none",
                   background: "transparent",
                   fontFamily: "'Nunito', sans-serif",
-                  fontSize: 13,
+                  fontSize: 16,
                   fontWeight: 600,
                   color: "#4b5563",
                   lineHeight: 1.5,

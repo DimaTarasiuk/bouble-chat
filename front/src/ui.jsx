@@ -55,7 +55,8 @@ export function NeuField({ type = "text", value, onChange, placeholder, onKey, o
           border: "none", outline: "none",
           background: "transparent",
           fontFamily: "'Nunito', sans-serif",
-          fontSize: 14, fontWeight: 600,
+          // 16px+: prevents iOS Safari/PWA auto-zoom on focus
+          fontSize: 16, fontWeight: 600,
           color: "#4b5563",
           padding: "14px 0",
           minWidth: 0,
@@ -112,9 +113,16 @@ export function AppStyles() {
 
   return (
     <style>{`
-      @import url('https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800&display=swap');
       * { box-sizing: border-box; margin: 0; padding: 0; }
-      body { background: ${NEU_BG}; }
+      body {
+        background: ${NEU_BG};
+        font-family: 'Nunito', sans-serif;
+      }
+      body, input, textarea, button, select {
+        font-family: 'Nunito', sans-serif;
+      }
+      /* iOS zooms focused controls under 16px — keep editable fields at least 16 */
+      input, textarea, select { font-size: 16px; }
       input[type=number]::-webkit-outer-spin-button,
       input[type=number]::-webkit-inner-spin-button {
         -webkit-appearance: none;
