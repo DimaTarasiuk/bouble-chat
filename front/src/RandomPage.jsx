@@ -599,7 +599,7 @@ export default function RandomPage({ onOpenAccount }) {
     }}>
       <div style={{ width: "100%", maxWidth: 420, display: "flex", flexDirection: "column", gap: 16 }}>
         <div style={{ fontSize: 16, fontWeight: 800, color: "#4b5563", textAlign: "center", margin: "8px 0 2px" }}>
-          Вільний чат.
+          Вільний чат
         </div>
 
         <div style={sectionStyle}>
